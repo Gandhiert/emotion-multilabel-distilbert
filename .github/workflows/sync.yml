@@ -16,4 +16,4 @@ jobs:
           github_repo_id: ${{ github.repository }}
           huggingface_repo_id: Gandhiert/emotion_multilabel_distilbert
           hf_token: ${{ secrets.HF_TOKEN }}
-          direction: pull 
+          direction: pull
