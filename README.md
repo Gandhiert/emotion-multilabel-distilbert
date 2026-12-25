@@ -78,27 +78,64 @@ The model can predict the following 14 emotions:
 ## Usage
 
 ```python
-from transformers import AutoTokenizer, AutoModel
-import torch
+import json
 
-# Load model and tokenizer
-tokenizer = AutoTokenizer.from_pretrained("your-username/emotion-multilabel-distilbert")
-model = AutoModel.from_pretrained("your-username/emotion-multilabel-distilbert")
+import torch
+import torch.nn as nn
+from huggingface_hub import hf_hub_download
+from safetensors.torch import load_file
+from transformers import AutoTokenizer, DistilBertConfig, DistilBertModel
+
+model_id = "Gandhiert/emotion-multilabel-distilbert"
+
+# Load the 14 emotion labels from the repository config
+with open(hf_hub_download(model_id, "config.json")) as f:
+    config = json.load(f)
+emotion_columns = config["emotion_columns"]
+
+
+class EmotionMultilabelDistilBERT(nn.Module):
+    """DistilBERT encoder with a custom 14-label classification head."""
+
+    def __init__(self, num_labels=14, dropout=0.3):
+        super().__init__()
+        self.transformer = DistilBertModel(DistilBertConfig())
+        self.dropout = nn.Dropout(dropout)
+        self.classifier = nn.Linear(self.transformer.config.hidden_size, num_labels)
+
+    def forward(self, input_ids, attention_mask=None, **kwargs):
+        outputs = self.transformer(input_ids=input_ids, attention_mask=attention_mask)
+        cls_token = outputs.last_hidden_state[:, 0]
+        logits = self.classifier(self.dropout(cls_token))
+        return logits
+
+
+# Load tokenizer and fine-tuned weights
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+model = EmotionMultilabelDistilBERT(num_labels=len(emotion_columns))
+model.load_state_dict(load_file(hf_hub_download(model_id, "model.safetensors")))
+model.eval()
 
 # Example usage
 text = "I'm so happy and excited about this project!"
-inputs = tokenizer(text, return_tensors="pt", truncation=True, padding=True, max_length=128)
+inputs = tokenizer(
+    text,
+    return_tensors="pt",
+    truncation=True,
+    padding=True,
+    max_length=config["max_length"],
+)
 
 with torch.no_grad():
-    outputs = model(**inputs)
-    predictions = torch.sigmoid(outputs.logits)
-    
+    logits = model(**inputs)
+    predictions = torch.sigmoid(logits)
+
 # Get emotions above threshold (0.5)
 emotions = []
 for i, prob in enumerate(predictions[0]):
     if prob > 0.5:
         emotions.append(emotion_columns[i])
-        
+
 print(f"Predicted emotions: {', '.join(emotions)}")
 ```
 
